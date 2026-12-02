@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jotter</title>
+<!-- Favicon: a blue notebook with a tick, inline so it works from file:// and jotter.py alike -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='3' y='2' width='26' height='28' rx='5' fill='%232563eb'/%3E%3Cpath d='M3 7a5 5 0 0 1 5-5h1v28H8a5 5 0 0 1-5-5z' fill='%231e40af'/%3E%3Cpath d='M12.5 16.5l4 4L25 11.5' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #fbfbfa; --panel: #f2f1ee; --fg: #1f2328; --muted: #6b6f76; --line: #e2e0db;
+    --hover: #e8e6e1; --accent: #2563eb; --heading: #0f4c81; --tag: #7c3aed; --done: #9aa0a6;
+    --overdue: #c62828; --today: #b26a00; --soon: #2e7d32; --person: #0f766e;
+    --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+    --sans: "Segoe UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1e1f22; --panel: #26272b; --fg: #e4e4e7; --muted: #9a9ba1; --line: #35363b;
+      --hover: #303136; --accent: #7aa2ff; --heading: #8cc4ff; --tag: #c4a7ff; --done: #6b6d73;
+      --overdue: #ff7b72; --today: #f0b44c; --soon: #7ee08a; --person: #5eead4;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.5 var(--sans); }
+  body { display: flex; overflow: hidden; }
+  button { font: inherit; color: inherit; }
+  [hidden] { display: none !important; }
+
+  /* ---------- Sidebar ---------- */
+  #sidebar { width: 230px; flex-shrink: 0; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+  .brand { padding: 14px 16px 6px; font-weight: 600; font-size: 15px; }
+  .brand small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #search { margin: 6px 12px 8px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+  .nav-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 16px; border: 0; background: none; text-align: left; cursor: pointer; }
+  .nav-btn:hover, .nav-btn.active { background: var(--hover); }
+  .nav-btn.active { font-weight: 600; }
+  .nav-btn .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .count { margin-left: auto; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .count.alert { color: var(--overdue); font-weight: 600; }
+  .section-label { padding: 12px 16px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  #fileList { flex: 1; overflow-y: auto; }
+  .sidebar-foot { border-top: 1px solid var(--line); padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 2px; }
+  .link-btn { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; padding: 4px 6px; border-radius: 4px; }
+  .link-btn:hover { color: var(--fg); background: var(--hover); }
+
+  /* ---------- Main area ---------- */
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 28px; border-bottom: 1px solid var(--line); min-height: 42px; }
+  .toolbar h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  #status { color: var(--muted); font-size: 12px; margin-left: auto; }
+  #status.error { color: var(--overdue); }
+
+  /* Markdown toolbar above the editor */
+  .file-view { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .md-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 4px 22px; border-bottom: 1px solid var(--line); position: relative; }
+  .md-toolbar button { border: 0; background: none; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; white-space: nowrap; }
+  .md-toolbar button:hover { background: var(--hover); }
+  .tb-sep { width: 1px; height: 18px; background: var(--line); margin: 0 6px; }
+  #duePicker { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; border: 0; padding: 0; }
+
+  /* Tag / person picker popover */
+  .picker { position: absolute; z-index: 5; width: 250px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .15); padding: 6px; }
+  .picker input { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+  .picker-list { max-height: 220px; overflow-y: auto; margin-top: 4px; }
+  .picker-list button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; border-radius: 5px; cursor: pointer; }
+  .picker-list button:hover { background: var(--hover); }
+  .picker-hint { color: var(--muted); font-size: 12px; padding: 4px 8px; }
+
+  /* Editor: a transparent textarea laid exactly over a highlighted copy of the same text */
+  .editor-wrap { position: relative; flex: 1; }
+  #editor, #highlight {
+    position: absolute; inset: 0; margin: 0; border: 0; padding: 18px 28px 40vh;
+    font-family: var(--mono); font-size: 15px; line-height: 1.6; letter-spacing: 0; tab-size: 2;
+    white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; overflow-y: scroll;
+  }
+  #highlight { pointer-events: none; color: var(--fg); }
+  #highlightCode { background: none; padding: 0; font: inherit; }
+  #editor { background: transparent; color: transparent; caret-color: var(--fg); resize: none; outline: none; }
+  #editor::selection { color: transparent; background: rgba(90, 140, 255, .3); }
+  .hl-h { color: var(--heading); font-weight: 700; }
+  .hl-done { color: var(--done); }
+  .hl-done s { text-decoration-thickness: 1px; }
+  .hl-box { color: var(--accent); }
+  .hl-tag { color: var(--tag); }
+  .hl-person { color: var(--person); }
+  .hl-code { color: var(--muted); background: var(--panel); }
+  .hl-due { color: var(--muted); }
+  .overdue { color: var(--overdue) !important; font-weight: 700; }
+  .today { color: var(--today) !important; font-weight: 700; }
+  .soon { color: var(--soon) !important; }
+
+  /* List views (tasks overview, search results) */
+  #listView { flex: 1; overflow-y: auto; padding: 18px 28px 60px; }
+  .list-inner { max-width: 820px; }
+  .quick-add { display: flex; gap: 8px; margin-bottom: 8px; }
+  .quick-add input, .quick-add select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+  .quick-add input { flex: 1; font-family: var(--mono); }
+  .group h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 4px; font-weight: 600; }
+  .row { display: flex; align-items: flex-start; gap: 10px; padding: 4px 8px; border-radius: 6px; }
+  .row:hover { background: var(--hover); }
+  .row input[type=checkbox] { margin-top: 4px; accent-color: var(--accent); cursor: pointer; }
+  .row-text { flex: 1; cursor: pointer; overflow-wrap: anywhere; }
+  .row.done .row-text { color: var(--done); text-decoration: line-through; }
+  .row-meta { color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; padding-top: 2px; }
+  .row-meta .due { margin-left: 8px; }
+  .search-line { font-family: var(--mono); font-size: 13px; }
+  .toggle { width: 16px; flex-shrink: 0; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; margin-top: 3px; font-size: 11px; }
+  .toggle.spacer { visibility: hidden; }
+  .chip { flex-shrink: 0; border: 0; background: none; color: var(--muted); font-size: 12px; padding: 2px 5px 0; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+  .chip:hover { background: var(--line); }
+  .task-notes { margin: 0 8px 4px 0; padding: 2px 0 4px 10px; border-left: 2px solid var(--line); color: var(--muted); font-size: 13px; }
+  .task-notes div { cursor: pointer; padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  .task-notes div:hover { background: var(--hover); }
+  .empty { color: var(--muted); padding: 8px; }
+  mark { background: rgba(255, 200, 0, .35); color: inherit; border-radius: 2px; }
+
+  /* Welcome screen & help dialog */
+  #welcome { position: fixed; inset: 0; background: var(--bg); display: flex; align-items: center; justify-content: center; z-index: 10; }
+  .welcome-card { max-width: 480px; padding: 32px; }
+  .welcome-card h1 { margin: 0 0 8px; font-size: 22px; }
+  .welcome-card p { color: var(--muted); }
+  .welcome-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 20px; }
+  .primary-btn { background: var(--accent); color: var(--bg); border: 0; border-radius: 6px; padding: 9px 16px; cursor: pointer; font-weight: 600; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--fg); max-width: 560px; padding: 20px 26px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog h2 { margin-top: 0; font-size: 17px; }
+  dialog h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 18px 0 6px; }
+  dialog table { border-collapse: collapse; width: 100%; }
+  dialog td { padding: 3px 8px 3px 0; vertical-align: top; }
+  code, kbd { font-family: var(--mono); font-size: 13px; background: var(--panel); padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<nav id="sidebar">
+  <div class="brand">📓 Jotter <small id="folderLabel"></small></div>
+  <input id="search" type="search" placeholder="🔍 Search (Ctrl+K)" autocomplete="off">
+  <button class="nav-btn" id="tasksBtn"><span class="name">✅ Tasks</span><span class="count" id="tasksCount"></span></button>
+  <div class="section-label">📁 Projects</div>
+  <div id="fileList"></div>
+  <div class="sidebar-foot">
+    <button class="link-btn" id="newBtn">➕ New project</button>
+    <button class="link-btn" id="helpBtn">❓ Help</button>
+    <button class="link-btn" id="changeFolderBtn">📂 Change folder</button>
+    <button class="link-btn" id="exportBtn" hidden>⬇️ Export .md</button>
+    <button class="link-btn" id="importBtn" hidden>⬆️ Import .md</button>
+    <input type="file" id="importInput" accept=".md,.txt" multiple hidden>
+  </div>
+</nav>
+
+<main>
+  <div class="toolbar">
+    <h1 id="viewTitle"></h1>
+    <span id="status"></span>
+    <button class="link-btn" id="deleteBtn" hidden>🗑️ Delete</button>
+  </div>
+  <div class="file-view" id="fileView" hidden>
+    <div class="md-toolbar" id="mdToolbar">
+      <button data-action="task" title="Make this line a task, or tick it (Ctrl+Enter)">☑️ Task</button>
+      <button data-action="subtask" title="Add a subtask under this line">↳ Subtask</button>
+      <button data-action="note" title="Add a note under this task">📝 Note</button>
+      <span class="tb-sep"></span>
+      <button data-action="due" title="Set a due date on this line">📅 Due</button>
+      <button data-action="tag" title="Add a tag">🏷️ Tag</button>
+      <button data-action="person" title="Mark as waiting on someone">⏳ Waiting on</button>
+      <span class="tb-sep"></span>
+      <button data-action="today" title="Insert today's date as a heading (Ctrl+D)">🗓️ Date heading</button>
+      <input type="date" id="duePicker" tabindex="-1" aria-hidden="true">
+    </div>
+    <div class="picker" id="picker" hidden>
+      <input id="pickerInput" autocomplete="off">
+      <div class="picker-list" id="pickerList"></div>
+    </div>
+    <div class="editor-wrap">
+      <pre id="highlight" aria-hidden="true"><code id="highlightCode"></code></pre>
+      <textarea id="editor" spellcheck="true"></textarea>
+    </div>
+  </div>
+  <div id="listView"><div class="list-inner" id="listInner"></div></div>
+</main>
+
+<div id="welcome" hidden>
+  <div class="welcome-card">
+    <h1>📓 Jotter</h1>
+    <p>Todos and notes kept as plain markdown files in a folder you choose. Each <code>.md</code> file is a project. Everything stays on this computer, and Notepad can still open every file.</p>
+    <p id="welcomeNote" hidden></p>
+    <div class="welcome-actions">
+      <button class="primary-btn" id="reopenBtn" hidden></button>
+      <button class="primary-btn" id="pickBtn">📂 Choose a folder…</button>
+      <button class="link-btn" id="browserModeBtn">Or keep notes in this browser instead (no folder)</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="help">
+  <h2>📓 How Jotter works</h2>
+  <p>Each <code>.md</code> file in your folder is a project. Write in it like Notepad, or use the toolbar. It saves automatically, and edits made in other apps are picked up when you come back to this window.</p>
+  <h3>✍️ Syntax</h3>
+  <table>
+    <tr><td><code>- [ ] Do the thing</code></td><td>An open task</td></tr>
+    <tr><td><code>- [x] Done thing</code></td><td>A finished task</td></tr>
+    <tr><td><code>&nbsp;&nbsp;- [ ] Smaller step</code></td><td>A subtask: a task indented under another one</td></tr>
+    <tr><td><code>&nbsp;&nbsp;Remember to…</code></td><td>A note: any indented line under a task belongs to that task</td></tr>
+    <tr><td><code>@Fiona</code></td><td>Waiting on someone. The task moves to ⏳ Waiting on.</td></tr>
+    <tr><td><code>due:2026-12-10</code></td><td>Due date. Typing <code>due:fri</code>, <code>due:tomorrow</code> or <code>due:+3</code> (days) and then a space turns it into a date.</td></tr>
+    <tr><td><code>#tag</code></td><td>A tag. Search for it with Ctrl+K.</td></tr>
+    <tr><td><code>## Tasks</code></td><td>Quick-added tasks go under this heading if there is one</td></tr>
+  </table>
+  <h3>⌨️ Shortcuts</h3>
+  <table>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td>Tick or untick the task on this line (or turn the line into a task)</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>On a task or bullet line, starts the next one. Press it on an empty item to stop.</td></tr>
+    <tr><td><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Indent or outdent a list item</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd></td><td>Insert today's date as a heading, for meeting notes</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td>Search all files</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Save now (it autosaves anyway)</td></tr>
+  </table>
+  <p style="text-align:right;margin-bottom:0"><button class="primary-btn" id="closeHelpBtn">👍 Got it</button></p>
+</dialog>
+
+<script>
+'use strict';
+
+/* ======================= Constants and small helpers ======================= */
+
+const TASK_RE = /^(\s*)[-*] \[([ xX])\] ?(.*)$/;      // "- [ ] text" / "- [x] text"
+const BULLET_RE = /^(\s*)([-*]) (.*)$/;              // "- text"
+const HEADING_RE = /^#{1,6}\s/;
+const DATE_TAGS_RE = /\s*\b(?:due|done):\d{4}-\d{2}-\d{2}\b/g;
+const NAME_CHARS = '[\\p{L}\\p{N}_-]+';                       // letters (incl. accents), digits, _ and -
+const tagPattern = () => new RegExp(`(^|\\s)#(${NAME_CHARS})`, 'gu');
+const personPattern = () => new RegExp(`(^|\\s)@(${NAME_CHARS})`, 'gu');
+const indentWidth = text => text.match(/^\s*/)[0].replace(/\t/g, '  ').length;
+const MODE_KEY = 'jotter:mode';
+const BROWSER_FILES_KEY = 'jotter:files';
+const UI_KEY = 'jotter:ui';
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, '0');
+const isoDate = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const addDays = (date, days) => { const copy = new Date(date); copy.setDate(copy.getDate() + days); return copy; };
+const today = () => isoDate(new Date());
+const displayName = fileName => fileName.replace(/\.md$/i, '');
+const fileIcon = fileName => fileName.toLowerCase() === 'inbox.md' ? '📥' : '📄';
+const escapeHtml = text => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+function friendlyDate(iso) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function dueClass(dueIso, todayIso = today()) {
+  if (dueIso < todayIso) return 'overdue';
+  if (dueIso === todayIso) return 'today';
+  if (dueIso <= isoDate(addDays(new Date(), 7))) return 'soon';
+  return '';
+}
+
+/** Turns "today", "tomorrow", "fri", "friday", "+3", "+2w" into a YYYY-MM-DD date (or null). */
+function resolveRelativeDate(token) {
+  const word = token.toLowerCase();
+  const now = new Date();
+  if (word === 'today') return isoDate(now);
+  if (word === 'tomorrow' || word === 'tom') return isoDate(addDays(now, 1));
+  const offset = word.match(/^\+(\d+)([dw]?)$/);
+  if (offset) return isoDate(addDays(now, Number(offset[1]) * (offset[2] === 'w' ? 7 : 1)));
+  const weekday = word.match(/^(sun|mon|tue|wed|thu|fri|sat)[a-z]*$/);
+  if (weekday) {
+    const target = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(weekday[1]);
+    const daysAhead = ((target - now.getDay() + 7) % 7) || 7;   // always the *next* one
+    return isoDate(addDays(now, daysAhead));
+  }
+  return null;
+}
+
+/** Replaces every relative "due:xxx" in a string with an absolute date. */
+const expandRelativeDates = text =>
+  text.replace(/\bdue:([+\w]+)/gi, (match, token) => resolveRelativeDate(token) ? `due:${resolveRelativeDate(token)}` : match);
+
+/** Ticks/unticks a task line, adding or removing a done:date stamp. Plain lines become tasks. */
+function toggleTaskLine(line) {
+  const task = line.match(TASK_RE);
+  if (!task) {
+    const bullet = line.match(BULLET_RE);
+    if (bullet) return `${bullet[1]}- [ ] ${bullet[3]}`;
+    const indent = line.match(/^\s*/)[0];
+    return `${indent}- [ ] ${line.trim()}`;
+  }
+  const [, indent, mark, rest] = task;
+  const withoutStamp = rest.replace(/\s*\bdone:\d{4}-\d{2}-\d{2}\b/g, '');
+  return mark === ' '
+    ? `${indent}- [x] ${withoutStamp} done:${today()}`
+    : `${indent}- [ ] ${withoutStamp}`;
+}
+
+/**
+ * Pulls every task out of a file's text, as a flat list that also links up the tree:
+ * an indented task is a subtask (in `children`), an indented non-task line is a note.
+ */
+function parseTasks(fileName, text) {
+  const tasks = [];
+  const openStack = [];   // tasks that following indented lines can belong to, outermost first
+
+  text.split('\n').forEach((line, lineIndex) => {
+    if (!line.trim()) return;                            // blank lines don't end a task's notes
+    const indent = indentWidth(line);
+    while (openStack.length && openStack[openStack.length - 1].indent >= indent) openStack.pop();
+    const parent = openStack[openStack.length - 1] || null;
+
+    const match = line.match(TASK_RE);
+    if (!match) {
+      if (parent) parent.notes.push({ text: line.trim().replace(/^[-*]\s+/, '• '), lineIndex });
+      return;
+    }
+    const rest = match[3];
+    const label = rest.replace(DATE_TAGS_RE, '').trim();
+    if (!label) return;
+    const task = {
+      fileName, lineIndex, line, label, indent, parent,
+      children: [], notes: [],
+      done: match[2] !== ' ',
+      due: (rest.match(/\bdue:(\d{4}-\d{2}-\d{2})\b/) || [])[1] || null,
+      doneOn: (rest.match(/\bdone:(\d{4}-\d{2}-\d{2})\b/) || [])[1] || null,
+      people: [...rest.matchAll(personPattern())].map(personMatch => personMatch[2]),
+    };
+    if (parent) parent.children.push(task);
+    openStack.push(task);
+    tasks.push(task);
+  });
+  return tasks;
+}
+
+/** The earliest due date among a task and its open subtasks, so a parent sorts by its most urgent step. */
+function earliestOpenDue(task) {
+  const dates = [task.done ? null : task.due, ...task.children.map(earliestOpenDue)].filter(Boolean);
+  return dates.sort()[0] || null;
+}
+
+/** Puts a new task under the file's "## Tasks" heading (after existing tasks), or at the end. */
+function insertTaskIntoText(text, taskLine) {
+  const lines = text.split('\n');
+  const headingIndex = lines.findIndex(line => /^#{1,6}\s+(tasks|to ?dos?)\b/i.test(line));
+  if (headingIndex === -1) {
+    const needsNewline = text.length > 0 && !text.endsWith('\n');
+    return text + (needsNewline ? '\n' : '') + taskLine + '\n';
+  }
+  let insertAt = headingIndex + 1;
+  for (let i = headingIndex + 1; i < lines.length && !HEADING_RE.test(lines[i]); i++) {
+    if (TASK_RE.test(lines[i])) insertAt = i + 1;
+  }
+  lines.splice(insertAt, 0, taskLine);
+  return lines.join('\n');
+}
+
+/* ======================= Storage backends ======================= */
+
+// A real folder on disk, via the browser's File System Access API (Edge / Chrome).
+const folderBackend = {
+  dir: null,
+  label() { return this.dir.name; },
+  async list() {
+    const names = [];
+    for await (const [name, entry] of this.dir.entries()) {
+      if (entry.kind === 'file' && /\.md$/i.test(name) && !name.startsWith('.')) names.push(name);
+    }
+    return names;
+  },
+  async read(name) { return (await (await this.dir.getFileHandle(name)).getFile()).text(); },
+  async write(name, text) {
+    const writable = await (await this.dir.getFileHandle(name, { create: true })).createWritable();
+    await writable.write(text);
+    await writable.close();
+  },
+  async remove(name) { await this.dir.removeEntry(name); },
+};
+
+// Fallback for when folder access isn't available: files kept in the browser's localStorage.
+const browserBackend = {
+  loadAll() { try { return JSON.parse(localStorage.getItem(BROWSER_FILES_KEY)) || {}; } catch { return {}; } },
+  saveAll(files) { localStorage.setItem(BROWSER_FILES_KEY, JSON.stringify(files)); },
+  label() { return 'Stored in this browser'; },
+  async list() { return Object.keys(this.loadAll()); },
+  async read(name) { return this.loadAll()[name] ?? ''; },
+  async write(name, text) { const files = this.loadAll(); files[name] = text; this.saveAll(files); },
+  async remove(name) { const files = this.loadAll(); delete files[name]; this.saveAll(files); },
+};
+
+// Files on disk via the jotter.py launcher (used when Edge blocks direct file editing).
+const serverBackend = {
+  folder: '',
+  async request(path, options = {}) {
+    const response = await fetch(path, { ...options, headers: { 'X-Jotter': '1', ...options.headers } });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}. Is jotter.py still running?`);
+    return response;
+  },
+  fileUrl: name => `/api/files/${encodeURIComponent(name)}`,
+  label() { return this.folder; },
+  async list() {
+    const { folder, files } = await (await this.request('/api/files')).json();
+    this.folder = folder;
+    return files;
+  },
+  async read(name) { return (await this.request(this.fileUrl(name))).text(); },
+  async write(name, text) {
+    await this.request(this.fileUrl(name), { method: 'PUT', body: text, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  },
+  async remove(name) { await this.request(this.fileUrl(name), { method: 'DELETE' }); },
+};
+
+// Tiny IndexedDB key-value store, used only to remember which folder was picked.
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('jotter', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('kv');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function dbGet(key) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const request = db.transaction('kv').objectStore('kv').get(key);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function dbSet(key, value) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(value, key);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/* ======================= App state ======================= */
+
+const state = {
+  backend: null,
+  files: new Map(),        // file name -> text (always "\n" line endings in memory)
+  lineEndings: new Map(),  // file name -> "\n" or "\r\n", so Windows files keep their endings
+  view: 'tasks',           // 'tasks' | 'file' | 'search'
+  current: null,           // file open in the editor
+  cursors: new Map(),      // file name -> { start, end, scroll } to restore position
+  quickAddTarget: 'inbox.md',
+};
+
+const editor = $('editor');
+const highlightPre = $('highlight');
+const highlightCode = $('highlightCode');
+let saveTimer = null;
+let refreshing = false;
+
+const saveUiState = () =>
+  localStorage.setItem(UI_KEY, JSON.stringify({ view: state.view === 'search' ? 'tasks' : state.view, current: state.current, quickAddTarget: state.quickAddTarget }));
+
+function setStatus(text, isError = false) {
+  $('status').textContent = text;
+  $('status').classList.toggle('error', isError);
+}
+
+const sortedFileNames = () =>
+  [...state.files.keys()].sort((a, b) =>
+    (b.toLowerCase() === 'inbox.md') - (a.toLowerCase() === 'inbox.md') || a.localeCompare(b, 'en-GB', { sensitivity: 'base' }));
+
+/* ======================= Reading and writing files ======================= */
+
+async function loadAllFiles() {
+  const fresh = new Map();
+  for (const name of await state.backend.list()) {
+    const raw = await state.backend.read(name);
+    state.lineEndings.set(name, raw.includes('\r\n') ? '\r\n' : '\n');
+    fresh.set(name, raw.replace(/\r\n/g, '\n'));
+  }
+  return fresh;
+}
+
+async function writeFile(name, text) {
+  const eol = state.lineEndings.get(name) || '\n';
+  await state.backend.write(name, eol === '\n' ? text : text.replace(/\n/g, eol));
+}
+
+async function saveCurrentNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  if (!state.current) return;
+  try {
+    await writeFile(state.current, state.files.get(state.current));
+    setStatus('💾 Saved');
+  } catch (error) {
+    setStatus(`⚠️ Save failed: ${error.message}`, true);
+  }
+}
+
+/** Re-reads everything from disk (e.g. after editing a file in Notepad), keeping unsaved edits. */
+async function refreshFromDisk() {
+  if (!state.backend || refreshing) return;
+  refreshing = true;
+  try {
+    const fresh = await loadAllFiles();
+    const editing = state.view === 'file' && state.current;
+    if (editing && saveTimer) fresh.set(state.current, state.files.get(state.current));
+    state.files = fresh;
+    if (editing && !fresh.has(state.current)) {
+      showTasks();
+    } else if (editing && fresh.get(state.current) !== editor.value) {
+      const { selectionStart, selectionEnd, scrollTop } = editor;
+      editor.value = fresh.get(state.current);
+      editor.setSelectionRange(selectionStart, selectionEnd);
+      renderHighlight();
+      editor.scrollTop = scrollTop;
+    }
+    renderSidebar();
+    if (state.view === 'tasks') renderTasks();
+    if (state.view === 'search') renderSearch();
+  } catch (error) {
+    setStatus(`⚠️ Couldn't read the folder: ${error.message}`, true);
+  } finally {
+    refreshing = false;
+  }
+}
+
+/* ======================= Rendering: sidebar ======================= */
+
+function renderSidebar() {
+  const todayIso = today();
+  const fileList = $('fileList');
+  fileList.innerHTML = '';
+  let dueNowCount = 0, overdueCount = 0;
+
+  for (const name of sortedFileNames()) {
+    const openTasks = parseTasks(name, state.files.get(name)).filter(task => !task.done);
+    const overdue = openTasks.filter(task => task.due && task.due < todayIso).length;
+    overdueCount += overdue;
+    dueNowCount += openTasks.filter(task => task.due && task.due <= todayIso).length;
+
+    const button = document.createElement('button');
+    button.className = 'nav-btn' + (state.view === 'file' && state.current === name ? ' active' : '');
+    button.innerHTML = `<span class="name"></span><span class="count${overdue ? ' alert' : ''}"></span>`;
+    button.querySelector('.name').textContent = `${fileIcon(name)} ${displayName(name)}`;
+    button.querySelector('.count').textContent = openTasks.length || '';
+    button.title = overdue ? `${overdue} overdue` : '';
+    button.onclick = () => showFile(name);
+    fileList.appendChild(button);
+  }
+
+  $('tasksBtn').classList.toggle('active', state.view === 'tasks');
+  $('tasksCount').textContent = dueNowCount || '';
+  $('tasksCount').className = 'count' + (overdueCount ? ' alert' : '');
+  $('tasksBtn').title = dueNowCount ? `${dueNowCount} due today or overdue` : '';
+}
+
+/* ======================= Rendering: editor ======================= */
+
+/** Colours one line of markdown. Only colour/weight changes, so the text lines up with the textarea. */
+function highlightLine(line, todayIso) {
+  if (HEADING_RE.test(line)) return `<b class="hl-h">${escapeHtml(line)}</b>`;
+  const task = line.match(TASK_RE);
+  if (task && task[2] !== ' ') {
+    const prefix = line.slice(0, line.length - task[3].length);
+    return `<span class="hl-done">${escapeHtml(prefix)}<s>${escapeHtml(task[3])}</s></span>`;
+  }
+  let html = decorateInline(escapeHtml(line), todayIso);
+  if (task) html = html.replace('[ ]', '<span class="hl-box">[ ]</span>');
+  return html;
+}
+
+/** Colours tags, due dates and `code` inside already-escaped text. */
+function decorateInline(safeHtml, todayIso = today()) {
+  return safeHtml
+    .replace(/`[^`]+`/g, '<span class="hl-code">$&</span>')
+    .replace(tagPattern(), '$1<span class="hl-tag">#$2</span>')
+    .replace(personPattern(), '$1<span class="hl-person">@$2</span>')
+    .replace(/\bdue:(\d{4}-\d{2}-\d{2})\b/g, (match, date) => `<span class="hl-due ${dueClass(date, todayIso)}">${match}</span>`);
+}
+
+function renderHighlight() {
+  const todayIso = today();
+  // One <span> per line, so a line's on-screen position can be found for "jump to line".
+  highlightCode.innerHTML = editor.value.split('\n')
+    .map(line => `<span>${highlightLine(line, todayIso)}</span>`).join('\n') + '\n ';
+  highlightPre.scrollTop = editor.scrollTop;
+}
+
+function onEditorInput() {
+  state.files.set(state.current, editor.value);
+  renderHighlight();
+  renderSidebar();
+  setStatus('✏️ Editing…');
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveCurrentNow, 500);
+}
+
+/** Inserts text at the cursor in a way that keeps Ctrl+Z working. */
+function insertText(text) {
+  const ok = text === ''
+    ? document.execCommand('delete')
+    : document.execCommand('insertText', false, text);
+  if (!ok) {
+    editor.setRangeText(text, editor.selectionStart, editor.selectionEnd, 'end');
+    onEditorInput();
+  }
+}
+
+function currentLine() {
+  const value = editor.value;
+  const start = value.lastIndexOf('\n', editor.selectionStart - 1) + 1;
+  let end = value.indexOf('\n', editor.selectionStart);
+  if (end === -1) end = value.length;
+  return { start, end, text: value.slice(start, end) };
+}
+
+/** If the word just before the cursor is "due:fri" etc., swap it for a real date. */
+function expandDueBeforeCursor() {
+  const cursor = editor.selectionStart;
+  if (cursor !== editor.selectionEnd) return;
+  const match = editor.value.slice(0, cursor).match(/\bdue:([+\w]+)$/i);
+  if (!match || /^\d{4}/.test(match[1])) return;
+  const date = resolveRelativeDate(match[1]);
+  if (!date) return;
+  editor.setSelectionRange(cursor - match[1].length, cursor);
+  insertText(date);
+}
+
+/* ---------- Editor actions (used by both shortcuts and the toolbar) ---------- */
+
+function toggleCurrentTask() {
+  const line = currentLine();
+  editor.setSelectionRange(line.start, line.end);
+  insertText(toggleTaskLine(line.text));
+}
+
+function insertDateHeading() {
+  const weekday = new Date().toLocaleDateString('en-GB', { weekday: 'short' });
+  const heading = `### ${today()} (${weekday})`;
+  const line = currentLine();
+  if (line.text.trim()) {
+    editor.setSelectionRange(line.end, line.end);
+    insertText(`\n\n${heading}\n`);
+  } else {
+    insertText(`${heading}\n`);
+  }
+}
+
+/** Starts a new line under the current one, indented one step deeper. */
+function insertIndentedLineBelow(prefix) {
+  const line = currentLine();
+  const childIndent = line.text.match(/^\s*/)[0] + '  ';
+  editor.setSelectionRange(line.end, line.end);
+  insertText(`\n${childIndent}${prefix}`);
+}
+const addSubtask = () => insertIndentedLineBelow('- [ ] ');
+const addNote = () => insertIndentedLineBelow('');
+
+/** Sets (or replaces) the due date on the current line. */
+function setDueOnCurrentLine(isoDate) {
+  const line = currentLine();
+  const trimmed = line.text.replace(/\s+$/, '');
+  const updated = /\bdue:\S+/.test(trimmed)
+    ? trimmed.replace(/\bdue:\S+/, `due:${isoDate}`)
+    : `${trimmed}${trimmed.trim() ? ' ' : ''}due:${isoDate}`;
+  editor.setSelectionRange(line.start, line.end);
+  insertText(updated);
+}
+
+/** Inserts "#tag" or "@person" at the cursor, with spaces either side as needed. */
+function insertMarker(symbol, value) {
+  const textBefore = editor.value.slice(0, editor.selectionStart);
+  const needsSpace = textBefore.length > 0 && !/\s$/.test(textBefore);
+  insertText(`${needsSpace ? ' ' : ''}${symbol}${value} `);
+}
+
+function onEditorKeydown(event) {
+  const ctrl = event.ctrlKey || event.metaKey;
+
+  // Ctrl+Enter: tick / untick the task on this line
+  if (ctrl && event.key === 'Enter') {
+    event.preventDefault();
+    toggleCurrentTask();
+    return;
+  }
+
+  // Ctrl+D: insert a dated heading for notes
+  if (ctrl && event.key.toLowerCase() === 'd') {
+    event.preventDefault();
+    insertDateHeading();
+    return;
+  }
+
+  if (event.key === ' ' && !ctrl) { expandDueBeforeCursor(); return; }
+
+  // Enter on a list line continues the list; Enter on an empty item ends it
+  if (event.key === 'Enter' && !ctrl && !event.shiftKey && !event.altKey) {
+    expandDueBeforeCursor();
+    const line = currentLine();
+    const task = line.text.match(TASK_RE);
+    const bullet = !task && line.text.match(BULLET_RE);
+    if (!task && !bullet) {
+      // Indented plain line (a task note): keep the indent going, or end it on an empty line
+      const indent = line.text.match(/^\s*/)[0];
+      if (!indent) return;
+      event.preventDefault();
+      if (line.text.trim()) {
+        insertText('\n' + indent);
+      } else {
+        editor.setSelectionRange(line.start, line.end);
+        insertText('');
+      }
+      return;
+    }
+    event.preventDefault();
+    const content = task ? task[3] : bullet[3];
+    if (!content.trim()) {
+      editor.setSelectionRange(line.start, line.end);
+      insertText('');
+      return;
+    }
+    const indent = (task || bullet)[1];
+    insertText('\n' + indent + (task ? '- [ ] ' : `${bullet[2]} `));
+    return;
+  }
+
+  // Tab / Shift+Tab: indent or outdent list items
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    const line = currentLine();
+    const cursor = editor.selectionStart;
+    if (event.shiftKey) {
+      const spaces = line.text.match(/^ {0,2}/)[0].length;
+      if (!spaces) return;
+      editor.setSelectionRange(line.start, line.start + spaces);
+      insertText('');
+      const newCursor = Math.max(line.start, cursor - spaces);
+      editor.setSelectionRange(newCursor, newCursor);
+    } else if (TASK_RE.test(line.text) || BULLET_RE.test(line.text)) {
+      editor.setSelectionRange(line.start, line.start);
+      insertText('  ');
+      editor.setSelectionRange(cursor + 2, cursor + 2);
+    } else {
+      insertText('  ');
+    }
+  }
+}
+
+/* ======================= Markdown toolbar ======================= */
+
+let savedSelection = null;   // where the cursor was before a picker took focus
+const saveSelection = () => { savedSelection = { start: editor.selectionStart, end: editor.selectionEnd }; };
+function restoreSelection() {
+  editor.focus();
+  if (savedSelection) editor.setSelectionRange(savedSelection.start, savedSelection.end);
+}
+
+/** Every #tag or @person used across all files, most-used first. */
+function collectNames(pattern) {
+  const counts = new Map();
+  for (const text of state.files.values()) {
+    for (const line of text.split('\n')) {
+      if (HEADING_RE.test(line)) continue;
+      for (const match of line.matchAll(pattern)) counts.set(match[2], (counts.get(match[2]) || 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+}
+
+function positionBelow(element, anchor) {
+  const containerRect = element.offsetParent.getBoundingClientRect();
+  const anchorRect = anchor.getBoundingClientRect();
+  element.style.left = `${anchorRect.left - containerRect.left}px`;
+  element.style.top = `${anchorRect.bottom - containerRect.top + 4}px`;
+}
+
+function openDuePicker(button) {
+  saveSelection();
+  const duePicker = $('duePicker');
+  positionBelow(duePicker, button);
+  const existingDue = currentLine().text.match(/\bdue:(\d{4}-\d{2}-\d{2})/);
+  duePicker.value = existingDue ? existingDue[1] : '';
+  try { duePicker.showPicker(); } catch { duePicker.focus(); }
+}
+
+/* Tag / person picker: type a new name or click an existing one */
+let pickerSymbol = null;   // '#' or '@' while the picker is open
+
+function openNamePicker(symbol, button) {
+  saveSelection();
+  pickerSymbol = symbol;
+  const picker = $('picker');
+  picker.hidden = false;
+  positionBelow(picker, button);
+  $('pickerInput').value = '';
+  $('pickerInput').placeholder = symbol === '#' ? '🏷️ Tag name…' : '⏳ Who are you waiting on?';
+  renderPickerList();
+  $('pickerInput').focus();
+}
+
+function pickerMatches() {
+  const query = $('pickerInput').value.trim().replace(/^[#@]/, '').toLowerCase();
+  const names = collectNames(pickerSymbol === '#' ? tagPattern() : personPattern());
+  return names.filter(name => name.toLowerCase().includes(query)).slice(0, 30);
+}
+
+function renderPickerList() {
+  const list = $('pickerList');
+  list.innerHTML = '';
+  const icon = pickerSymbol === '#' ? '🏷️' : '👤';
+  for (const name of pickerMatches()) {
+    const option = document.createElement('button');
+    option.textContent = `${icon} ${name}`;
+    option.onmousedown = event => event.preventDefault();
+    option.onclick = () => chooseName(name);
+    list.appendChild(option);
+  }
+  if (!list.children.length) {
+    const typed = $('pickerInput').value.trim();
+    list.innerHTML = '<div class="picker-hint"></div>';
+    list.firstChild.textContent = typed ? `Press Enter to add "${typed}"` : (pickerSymbol === '#' ? 'No tags yet. Type one.' : 'No names yet. Type one.');
+  }
+}
+
+function closeNamePicker(restore = true) {
+  $('picker').hidden = true;
+  pickerSymbol = null;
+  if (restore) restoreSelection();
+}
+
+function chooseName(rawName) {
+  const symbol = pickerSymbol;
+  const name = rawName.trim().replace(/^[#@]/, '').replace(/\s+/g, '-').replace(/[^\p{L}\p{N}_-]/gu, '');
+  closeNamePicker();
+  if (name) insertMarker(symbol, name);
+}
+
+function onPickerKeydown(event) {
+  if (event.key === 'Escape') { event.preventDefault(); closeNamePicker(); }
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    const typed = $('pickerInput').value.trim().replace(/^[#@]/, '');
+    // Prefer an existing name that starts with what was typed (saves retyping "Fiona")
+    const existing = pickerMatches().find(name => name.toLowerCase().startsWith(typed.toLowerCase()));
+    chooseName(typed && existing ? existing : typed);
+  }
+}
+
+function onToolbarClick(event) {
+  const button = event.target.closest('button[data-action]');
+  if (!button) return;
+  const action = button.dataset.action;
+  if (action === 'due') return openDuePicker(button);
+  if (action === 'tag') return openNamePicker('#', button);
+  if (action === 'person') return openNamePicker('@', button);
+  editor.focus();
+  ({ task: toggleCurrentTask, subtask: addSubtask, note: addNote, today: insertDateHeading })[action]();
+}
+
+/* ======================= Views ======================= */
+
+function rememberCursor() {
+  if (state.view === 'file' && state.current) {
+    state.cursors.set(state.current, { start: editor.selectionStart, end: editor.selectionEnd, scroll: editor.scrollTop });
+  }
+}
+
+async function leaveCurrentView() {
+  rememberCursor();
+  if (saveTimer) await saveCurrentNow();
+}
+
+function setView(view, title) {
+  state.view = view;
+  $('fileView').hidden = view !== 'file';
+  $('listView').hidden = view === 'file';
+  $('deleteBtn').hidden = view !== 'file';
+  $('viewTitle').textContent = title;
+  if (view !== 'file') setStatus('');
+  saveUiState();
+}
+
+async function showFile(name, lineIndex = null) {
+  await leaveCurrentView();
+  state.current = name;
+  setView('file', `${fileIcon(name)} ${displayName(name)}`);
+  setStatus('');
+  editor.value = state.files.get(name) ?? '';
+  renderHighlight();
+  renderSidebar();
+  editor.focus();
+
+  if (lineIndex !== null) {
+    // Select the target line and scroll it into view
+    const lines = editor.value.split('\n');
+    const start = lines.slice(0, lineIndex).reduce((sum, line) => sum + line.length + 1, 0);
+    editor.setSelectionRange(start, start + (lines[lineIndex] || '').length);
+    const lineElement = highlightCode.children[lineIndex];
+    editor.scrollTop = lineElement ? Math.max(0, lineElement.offsetTop - 80) : 0;
+  } else {
+    const saved = state.cursors.get(name);
+    editor.setSelectionRange(saved?.start ?? 0, saved?.end ?? 0);
+    editor.scrollTop = saved?.scroll ?? 0;
+  }
+  highlightPre.scrollTop = editor.scrollTop;
+}
+
+async function showTasks() {
+  await leaveCurrentView();
+  $('search').value = '';
+  setView('tasks', '✅ Tasks');
+  renderTasks();
+  renderSidebar();
+}
+
+async function showSearch() {
+  if (state.view !== 'search') await leaveCurrentView();
+  setView('search', '🔍 Search');
+  renderSearch();
+  renderSidebar();
+}
+
+/* Which parents are collapsed (remembered) and which tasks have their notes open (this session) */
+const taskKey = task => `${task.fileName}|${task.label}`;
+let collapsedTasks = new Set();
+try { collapsedTasks = new Set(JSON.parse(localStorage.getItem('jotter:collapsed')) || []); } catch { /* ignore */ }
+const openNotes = new Set();
+
+function toggleInSet(set, key) {
+  set.has(key) ? set.delete(key) : set.add(key);
+  if (set === collapsedTasks) localStorage.setItem('jotter:collapsed', JSON.stringify([...set]));
+  renderTasks();
+}
+
+/**
+ * Adds a task row to the overview, followed by its notes (if opened) and its subtasks.
+ * `flat` rows (the Done list) skip the tree parts.
+ */
+function renderTaskTree(task, container, depth = 0, flat = false) {
+  const key = taskKey(task);
+  const hasChildren = !flat && task.children.length > 0;
+  const collapsed = collapsedTasks.has(key);
+  const goToTask = () => showFile(task.fileName, task.lineIndex);
+
+  const row = document.createElement('div');
+  row.className = 'row' + (task.done ? ' done' : '');
+  row.style.paddingLeft = `${8 + depth * 24}px`;
+
+  const toggle = document.createElement('button');
+  toggle.className = 'toggle' + (hasChildren ? '' : ' spacer');
+  toggle.textContent = collapsed ? '▸' : '▾';
+  toggle.title = collapsed ? 'Show subtasks' : 'Hide subtasks';
+  if (hasChildren) toggle.onclick = () => toggleInSet(collapsedTasks, key);
+
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = task.done;
+  checkbox.title = task.done ? 'Mark as not done' : 'Mark as done';
+  checkbox.onchange = () => toggleTaskInFile(task);
+
+  const text = document.createElement('div');
+  text.className = 'row-text';
+  text.innerHTML = decorateInline(escapeHtml(task.label));
+  text.onclick = goToTask;
+  row.append(toggle, checkbox, text);
+
+  if (hasChildren) {
+    const doneCount = task.children.filter(child => child.done).length;
+    const progress = document.createElement('button');
+    progress.className = 'chip';
+    progress.textContent = `☑️ ${doneCount}/${task.children.length}`;
+    progress.title = 'Subtasks done';
+    progress.onclick = () => toggleInSet(collapsedTasks, key);
+    row.appendChild(progress);
+  }
+  if (!flat && task.notes.length) {
+    const notesButton = document.createElement('button');
+    notesButton.className = 'chip';
+    notesButton.textContent = `📝 ${task.notes.length}`;
+    notesButton.title = openNotes.has(key) ? 'Hide notes' : 'Show notes';
+    notesButton.onclick = () => toggleInSet(openNotes, key);
+    row.appendChild(notesButton);
+  }
+
+  // Right-hand side: project (top level only) and due / done date
+  const meta = document.createElement('div');
+  meta.className = 'row-meta';
+  meta.textContent = depth === 0 ? displayName(task.fileName) : '';
+  meta.onclick = goToTask;
+  const dateLabel = task.done ? task.doneOn : task.due;
+  if (dateLabel) {
+    const date = document.createElement('span');
+    date.className = 'due ' + (task.done ? '' : dueClass(task.due));
+    date.textContent = (task.done ? '✓ ' : '📅 ') + friendlyDate(dateLabel);
+    meta.appendChild(date);
+  }
+  row.appendChild(meta);
+  container.appendChild(row);
+
+  if (!flat && openNotes.has(key) && task.notes.length) {
+    const notes = document.createElement('div');
+    notes.className = 'task-notes';
+    notes.style.marginLeft = `${8 + depth * 24 + 44}px`;
+    for (const note of task.notes) {
+      const noteLine = document.createElement('div');
+      noteLine.innerHTML = decorateInline(escapeHtml(note.text));
+      noteLine.onclick = () => showFile(task.fileName, note.lineIndex);
+      notes.appendChild(noteLine);
+    }
+    container.appendChild(notes);
+  }
+  if (hasChildren && !collapsed) {
+    task.children.forEach(child => renderTaskTree(child, container, depth + 1));
+  }
+}
+
+function renderTasks() {
+  const container = $('listInner');
+  container.innerHTML = '';
+  container.appendChild(quickAddBar());
+
+  const todayIso = today();
+  const weekAhead = isoDate(addDays(new Date(), 7));
+  const weekAgo = isoDate(addDays(new Date(), -6));
+  const allTasks = sortedFileNames().flatMap(name => parseTasks(name, state.files.get(name)));
+
+  // Group top-level open tasks; subtasks travel with their parent.
+  // A parent's date is the most urgent date among it and its open subtasks.
+  const openTopLevel = allTasks.filter(task => !task.parent && !task.done);
+  const dueOf = new Map(openTopLevel.map(task => [task, earliestOpenDue(task)]));
+  const byDue = (a, b) => (dueOf.get(a) || '9999').localeCompare(dueOf.get(b) || '9999');
+  const mine = openTopLevel.filter(task => !task.people.length);
+  const waiting = openTopLevel.filter(task => task.people.length)
+    .sort((a, b) => a.people[0].localeCompare(b.people[0]) || byDue(a, b));
+  const dueWhere = test => mine.filter(task => test(dueOf.get(task))).sort(byDue);
+
+  const groups = [
+    ['🔥 Overdue', dueWhere(due => due && due < todayIso), 'overdue'],
+    ['📌 Today', dueWhere(due => due === todayIso), 'today'],
+    ['🗓️ Next 7 days', dueWhere(due => due && due > todayIso && due <= weekAhead), 'soon'],
+    ['⏳ Waiting on', waiting, ''],
+    ['🔭 Later', dueWhere(due => due && due > weekAhead), ''],
+    ['📋 No date', dueWhere(due => !due), ''],
+    ['🎉 Done in the last 7 days', allTasks.filter(task => task.done && task.doneOn >= weekAgo)
+      .sort((a, b) => b.doneOn.localeCompare(a.doneOn)), '', true],
+  ];
+
+  for (const [title, tasks, className, flat] of groups) {
+    if (!tasks.length) continue;
+    const group = document.createElement('section');
+    group.className = 'group';
+    group.innerHTML = `<h2 class="${className}">${title} · ${tasks.length}</h2>`;
+    tasks.forEach(task => renderTaskTree(task, group, 0, flat));
+    container.appendChild(group);
+  }
+  if (!allTasks.length) {
+    container.insertAdjacentHTML('beforeend', '<p class="empty">🌱 No tasks yet. Add one above, or write <code>- [ ] something</code> in any project.</p>');
+  }
+}
+
+function quickAddBar() {
+  const bar = document.createElement('form');
+  bar.className = 'quick-add';
+  bar.innerHTML = `<input name="task" placeholder="➕ Add a task…  e.g. Send draft due:fri #urgent @Fiona" autocomplete="off"><select name="target" title="Add to project"></select>`;
+  const select = bar.querySelector('select');
+  const names = sortedFileNames();
+  if (!names.includes(state.quickAddTarget)) state.quickAddTarget = names[0] || 'inbox.md';
+  for (const name of names) select.add(new Option(displayName(name), name, false, name === state.quickAddTarget));
+  select.onchange = () => { state.quickAddTarget = select.value; saveUiState(); };
+
+  bar.onsubmit = async event => {
+    event.preventDefault();
+    const text = expandRelativeDates(bar.task.value.trim());
+    if (!text) return;
+    const target = select.value || 'inbox.md';
+    state.files.set(target, insertTaskIntoText(state.files.get(target) ?? '# Inbox\n\n## Tasks\n', `- [ ] ${text}`));
+    try {
+      await writeFile(target, state.files.get(target));
+    } catch (error) {
+      setStatus(`⚠️ Save failed: ${error.message}`, true);
+    }
+    renderTasks();
+    renderSidebar();
+    $('listInner').querySelector('.quick-add input').focus();
+  };
+  return bar;
+}
+
+async function toggleTaskInFile(task) {
+  const lines = state.files.get(task.fileName).split('\n');
+  if (lines[task.lineIndex] !== task.line) {          // file changed underneath us: reload instead
+    await refreshFromDisk();
+    return;
+  }
+  lines[task.lineIndex] = toggleTaskLine(task.line);
+  state.files.set(task.fileName, lines.join('\n'));
+  try {
+    await writeFile(task.fileName, state.files.get(task.fileName));
+  } catch (error) {
+    setStatus(`⚠️ Save failed: ${error.message}`, true);
+  }
+  renderTasks();
+  renderSidebar();
+}
+
+function renderSearch() {
+  const query = $('search').value.trim().toLowerCase();
+  const container = $('listInner');
+  container.innerHTML = '';
+  if (!query) { showTasks(); return; }
+
+  const markQuery = safeHtml => {
+    const safeQuery = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return safeHtml.replace(new RegExp(safeQuery, 'gi'), '<mark>$&</mark>');
+  };
+  let resultCount = 0;
+
+  for (const name of sortedFileNames()) {
+    const nameMatches = displayName(name).toLowerCase().includes(query);
+    const hits = [];
+    state.files.get(name).split('\n').forEach((line, lineIndex) => {
+      if (line.toLowerCase().includes(query)) hits.push({ line, lineIndex });
+    });
+    if (!nameMatches && !hits.length) continue;
+
+    const group = document.createElement('section');
+    group.className = 'group';
+    const heading = document.createElement('h2');
+    heading.innerHTML = markQuery(escapeHtml(displayName(name))) + (hits.length ? ` · ${hits.length}` : '');
+    heading.style.cursor = 'pointer';
+    heading.onclick = () => showFile(name);
+    group.appendChild(heading);
+
+    for (const hit of hits.slice(0, 50)) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      row.innerHTML = '<div class="row-text search-line"></div>';
+      row.firstChild.innerHTML = markQuery(escapeHtml(hit.line.trim()));
+      row.onclick = () => showFile(name, hit.lineIndex);
+      group.appendChild(row);
+    }
+    container.appendChild(group);
+    resultCount += hits.length || 1;
+  }
+  if (!resultCount) container.innerHTML = '<p class="empty">🤷 Nothing found.</p>';
+}
+
+/* ======================= Projects: new, delete, import/export ======================= */
+
+const newProjectTemplate = name => `# ${name}\n\n## Tasks\n\n## Notes\n`;
+
+async function createProject() {
+  const rawName = prompt('Project name:');
+  if (!rawName || !rawName.trim()) return;
+  const cleanName = rawName.trim().replace(/[\\/:*?"<>|]/g, '-');
+  const fileName = `${cleanName}.md`;
+  if (!state.files.has(fileName)) {
+    state.files.set(fileName, newProjectTemplate(cleanName));
+    state.lineEndings.set(fileName, '\n');
+    try {
+      await writeFile(fileName, state.files.get(fileName));
+    } catch (error) {
+      setStatus(`⚠️ Couldn't create file: ${error.message}`, true);
+      return;
+    }
+  }
+  await showFile(fileName);
+  // Put the cursor on the blank line under "## Tasks", ready to type
+  const tasksPos = editor.value.indexOf('## Tasks\n');
+  if (tasksPos !== -1) { const pos = tasksPos + 9; editor.setSelectionRange(pos, pos); }
+}
+
+async function deleteCurrentProject() {
+  const name = state.current;
+  if (!name || !confirm(`Delete "${displayName(name)}"? This removes ${name} from the folder.`)) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  try {
+    await state.backend.remove(name);
+  } catch (error) {
+    setStatus(`⚠️ Couldn't delete: ${error.message}`, true);
+    return;
+  }
+  state.files.delete(name);
+  state.current = null;
+  showTasks();
+}
+
+function exportAll() {
+  for (const name of sortedFileNames()) {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([state.files.get(name)], { type: 'text/markdown' }));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+}
+
+async function importFiles(fileList) {
+  for (const file of fileList) {
+    const name = file.name.replace(/\.txt$/i, '.md');
+    state.files.set(name, (await file.text()).replace(/\r\n/g, '\n'));
+    await writeFile(name, state.files.get(name));
+  }
+  renderSidebar();
+  if (state.view === 'tasks') renderTasks();
+}
+
+/* ======================= Start-up ======================= */
+
+function welcomeInboxText() {
+  const inTwoDays = isoDate(addDays(new Date(), 2));
+  const weekday = new Date().toLocaleDateString('en-GB', { weekday: 'short' });
+  return `# Inbox
+
+A place to catch things quickly. Every .md file in this folder is a project.
+
+## Tasks
+- [ ] Tick this task by putting the cursor on it and pressing Ctrl+Enter
+- [ ] A task with a deadline and a tag due:${inTwoDays} #example
+  Indented lines under a task are its notes, like this one.
+  - [ ] Indented tasks are subtasks
+  - [ ] Add one with the ↳ Subtask button
+- [ ] Get sign-off on the draft @Alex
+  Mention a person with @ and the task goes in ⏳ Waiting on.
+- [x] Set up Jotter done:${today()}
+
+## Notes
+### ${today()} (${weekday})
+- Ctrl+D adds a dated heading like the one above, for meeting notes
+- Click "Help" in the bottom-left for the rest
+`;
+}
+
+async function startApp(backend) {
+  state.backend = backend;
+  try {
+    state.files = await loadAllFiles();
+  } catch (error) {
+    showWelcome({ note: `Couldn't open that folder: ${error.message}` });
+    return;
+  }
+  if (!state.files.size) {
+    state.files.set('inbox.md', welcomeInboxText());
+    await writeFile('inbox.md', state.files.get('inbox.md'));
+  }
+  $('welcome').hidden = true;
+  $('folderLabel').textContent = backend.label();
+  const isBrowser = backend === browserBackend;
+  $('exportBtn').hidden = !isBrowser;
+  $('importBtn').hidden = !isBrowser;
+  $('changeFolderBtn').textContent = isBrowser ? 'Use a folder' : 'Change folder';
+  $('changeFolderBtn').hidden = backend === serverBackend || (isBrowser && !('showDirectoryPicker' in window));
+  $('folderLabel').title = backend.label();
+
+  // Restore where you left off
+  let ui = {};
+  try { ui = JSON.parse(localStorage.getItem(UI_KEY)) || {}; } catch { /* ignore */ }
+  if (ui.quickAddTarget) state.quickAddTarget = ui.quickAddTarget;
+  if (ui.view === 'file' && state.files.has(ui.current)) await showFile(ui.current);
+  else await showTasks();
+}
+
+async function pickFolder() {
+  try {
+    const handle = await window.showDirectoryPicker({ id: 'jotter', mode: 'readwrite' });
+    await useFolder(handle);
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      showWelcome({ note: `Couldn't open that folder (${error.message}). If your browser blocks file editing, start Jotter with jotter.py instead.` });
+    }
+  }
+}
+
+async function useFolder(handle) {
+  folderBackend.dir = handle;
+  localStorage.setItem(MODE_KEY, 'folder');
+  try { await dbSet('folder', handle); } catch { /* remembering the folder is a nice-to-have */ }
+  state.cursors.clear();
+  state.current = null;
+  await startApp(folderBackend);
+}
+
+function showWelcome({ reopenHandle = null, note = '' } = {}) {
+  $('welcome').hidden = false;
+  const supported = 'showDirectoryPicker' in window;
+  $('pickBtn').hidden = !supported;
+  $('reopenBtn').hidden = !reopenHandle;
+  if (reopenHandle) {
+    $('reopenBtn').textContent = `Reopen "${reopenHandle.name}"`;
+    $('reopenBtn').onclick = async () => {
+      if (await reopenHandle.requestPermission({ mode: 'readwrite' }) === 'granted') await useFolder(reopenHandle);
+    };
+  }
+  // Previews (Claude, OneDrive, Teams) embed the page in a frame, where folder pickers are blocked
+  const insidePreview = window.self !== window.top;
+  $('pickBtn').disabled = insidePreview;
+  const message = note
+    || (insidePreview ? "This is a preview, so it can't open folders. Download jotter.html and open the file itself in Edge, by double-clicking it in File Explorer. The address bar should start with file:///" : '')
+    || (supported ? '' : "This browser can't open folders directly. Open this file in Microsoft Edge or Chrome to work with a folder of .md files, or keep notes in this browser for now.");
+  $('welcomeNote').textContent = message;
+  $('welcomeNote').hidden = !message;
+}
+
+async function init() {
+  // Wire up events
+  editor.addEventListener('input', onEditorInput);
+  editor.addEventListener('keydown', onEditorKeydown);
+  editor.addEventListener('scroll', () => { highlightPre.scrollTop = editor.scrollTop; });
+  $('tasksBtn').onclick = showTasks;
+  $('newBtn').onclick = createProject;
+  $('deleteBtn').onclick = deleteCurrentProject;
+  $('mdToolbar').addEventListener('mousedown', event => {
+    if (event.target.closest('button')) event.preventDefault();   // keep the cursor in the editor
+  });
+  $('mdToolbar').addEventListener('click', onToolbarClick);
+  $('duePicker').addEventListener('change', () => {
+    if (!$('duePicker').value) return;
+    restoreSelection();
+    setDueOnCurrentLine($('duePicker').value);
+  });
+  $('pickerInput').addEventListener('input', renderPickerList);
+  $('pickerInput').addEventListener('keydown', onPickerKeydown);
+  document.addEventListener('mousedown', event => {
+    const clickedPickerButton = event.target.closest('[data-action="tag"], [data-action="person"]');
+    if (pickerSymbol && !$('picker').contains(event.target) && !clickedPickerButton) closeNamePicker(false);
+  });
+  $('helpBtn').onclick = () => $('help').showModal();
+  $('closeHelpBtn').onclick = () => $('help').close();
+  $('pickBtn').onclick = pickFolder;
+  $('changeFolderBtn').onclick = async () => { await leaveCurrentView(); pickFolder(); };
+  $('browserModeBtn').onclick = () => { localStorage.setItem(MODE_KEY, 'browser'); startApp(browserBackend); };
+  $('exportBtn').onclick = exportAll;
+  $('importBtn').onclick = () => $('importInput').click();
+  $('importInput').onchange = event => importFiles(event.target.files);
+  $('search').addEventListener('input', showSearch);
+  $('search').addEventListener('keydown', event => {
+    if (event.key === 'Escape') { $('search').value = ''; showTasks(); }
+  });
+
+  document.addEventListener('keydown', event => {
+    const ctrl = event.ctrlKey || event.metaKey;
+    if (ctrl && event.key.toLowerCase() === 'k') { event.preventDefault(); $('search').focus(); $('search').select(); }
+    if (ctrl && event.key.toLowerCase() === 's') { event.preventDefault(); if (state.view === 'file') saveCurrentNow(); }
+  });
+  window.addEventListener('focus', refreshFromDisk);
+  window.addEventListener('beforeunload', event => {
+    if (saveTimer) { saveCurrentNow(); event.preventDefault(); event.returnValue = ''; }
+  });
+  // Re-colour due dates when the day rolls over
+  setInterval(() => { if (state.view === 'tasks') renderTasks(); renderSidebar(); }, 15 * 60 * 1000);
+
+  // Decide where to start. Served by jotter.py? Then it handles the files.
+  if (location.protocol.startsWith('http')) {
+    try {
+      await serverBackend.list();
+      return startApp(serverBackend);
+    } catch { /* not running under jotter.py: carry on */ }
+  }
+  const mode = localStorage.getItem(MODE_KEY);
+  if (mode === 'browser' || (!('showDirectoryPicker' in window) && localStorage.getItem(BROWSER_FILES_KEY))) {
+    return startApp(browserBackend);
+  }
+  if ('showDirectoryPicker' in window) {
+    let handle = null;
+    try { handle = await dbGet('folder'); } catch { /* no saved folder */ }
+    if (handle) {
+      if (await handle.queryPermission({ mode: 'readwrite' }) === 'granted') return useFolder(handle);
+      return showWelcome({ reopenHandle: handle });
+    }
+  }
+  showWelcome();
+}
+
+init();
+</script>
+</body>
+</html>
