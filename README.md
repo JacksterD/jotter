@@ -8,11 +8,16 @@ Each `.md` file is a project. You write in it like Notepad, with a little extra:
 
 You need Python 3 (standard library only, so there's nothing to `pip install`).
 
-1. Put `Jotter.bat`, `jotter.py` and `jotter.html` in the same folder.
-2. Double-click **`Jotter.bat`**.
+1. Put `jotter.py` and `jotter.html` in the same folder.
+2. Double-click **`jotter.py`**, or run:
+
+   ```
+   python jotter.py
+   ```
+
 3. Edge (or your default browser) opens Jotter. Notes are saved in a `notes` folder next to the script.
 
-To keep notes somewhere else, drag that folder onto `Jotter.bat`, or run:
+To keep notes somewhere else, pass the folder:
 
 ```
 python jotter.py "C:\Users\me\OneDrive\Work notes"
@@ -20,7 +25,7 @@ python jotter.py "C:\Users\me\OneDrive\Work notes"
 
 Keep the console window open while you use Jotter; closing it stops Jotter.
 
-Tip: right-click `Jotter.bat`, choose **Send to → Desktop (create shortcut)** and pin the shortcut to Start. If your notes live elsewhere, add the folder path after the `.bat` in the shortcut's **Target** box.
+Tip: right-click `jotter.py`, choose **Send to → Desktop (create shortcut)** and pin the shortcut to Start. If your notes live elsewhere, add the folder path after `jotter.py` in the shortcut's **Target** box.
 
 ### Why a Python launcher?
 
@@ -80,4 +85,3 @@ All open tasks from every project in one place, grouped as 🔥 Overdue, 📌 To
 |---|---|
 | `jotter.html` | The whole app: a single self-contained page, no dependencies |
 | `jotter.py` | Optional local launcher that saves files when the browser can't |
-| `Jotter.bat` | Double-click starter for `jotter.py` on Windows |
